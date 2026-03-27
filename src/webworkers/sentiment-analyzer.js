@@ -1,10 +1,12 @@
 /**
  * Sentiment Analysis Web Worker
  * Analyzes code comments and naming for emotional content
+ * Optimized with pre-compiled regex patterns
  */
 
 class SentimentAnalyzer {
   constructor() {
+    // Pre-compiled regex patterns for better performance
     this.emotionPatterns = {
       anger: [
         /\b(fix|bug|broken|wrong|stupid|idiot|crap|shit|damn|hate)\b/gi,
@@ -37,9 +39,19 @@ class SentimentAnalyzer {
       clear: [/^[a-z][a-zA-Z0-9]*$/, /^[a-z]+[A-Z][a-zA-Z0-9]*$/],
       abbreviated: [/^[a-z]{1,2}\d*$/, /^tmp\d*$/, /^var\d*$/]
     };
+    
+    // Cache for analyzed texts to avoid re-analysis
+    this.analysisCache = new Map();
+    this.CACHE_MAX_SIZE = 500;
   }
 
   analyzeText(text) {
+    // Check cache first
+    const cacheKey = text.substring(0, 100); // Use first 100 chars as key
+    if (this.analysisCache.has(cacheKey)) {
+      return this.cloneEmotions(this.analysisCache.get(cacheKey));
+    }
+    
     const emotions = {
       anger: 0,
       frustration: 0,
@@ -52,6 +64,8 @@ class SentimentAnalyzer {
     // Analyze emotion patterns
     for (const [emotion, patterns] of Object.entries(this.emotionPatterns)) {
       patterns.forEach(pattern => {
+        // Reset lastIndex for global regex
+        pattern.lastIndex = 0;
         const matches = text.match(pattern);
         if (matches) {
           emotions[emotion] += matches.length * 0.3;
@@ -68,7 +82,19 @@ class SentimentAnalyzer {
       }
     }
     
+    // Cache result
+    if (this.analysisCache.size >= this.CACHE_MAX_SIZE) {
+      // Remove oldest entry
+      const firstKey = this.analysisCache.keys().next().value;
+      this.analysisCache.delete(firstKey);
+    }
+    this.analysisCache.set(cacheKey, this.cloneEmotions(emotions));
+    
     return emotions;
+  }
+  
+  cloneEmotions(emotions) {
+    return { ...emotions };
   }
 
   analyzeNaming(name) {
