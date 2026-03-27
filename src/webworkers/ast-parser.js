@@ -1,6 +1,7 @@
 /**
  * AST Parser Web Worker
  * Parses code and converts to DNA structure
+ * Optimized with pre-compiled regex patterns and caching
  */
 
 // Simple AST-like parser for JavaScript (can be extended)
@@ -24,11 +25,22 @@ class SimpleASTParser {
       'arrow': { type: 'AT', name: 'Arrow Function', color: '#4DB6AC' }
     };
     
+    // Pre-compiled regex patterns for better performance
     this.languagePatterns = {
       javascript: [/function\s+\w+/, /class\s+\w+/, /=>/, /\b(const|let|var)\s+\w+/, /\b(if|else|switch|case)\b/, /\b(for|while|do)\b/, /\b(return)\b/, /\b(import|export)\b/, /\b(try|catch|finally)\b/],
       python: [/def\s+\w+/, /class\s+\w+/, /\bif\s+.+:$/, /\bfor\s+.+\bin\b/, /\bwhile\s+.+:$/, /\breturn\b/, /\bimport\s+\w+/, /\btry\s*:/, /\bexcept\b/],
       rust: [/fn\s+\w+/, /struct\s+\w+/, /impl\s+\w+/, /\blet\s+/, /\bif\s+.+\{/, /\bfor\s+.+\bin\b/, /\bwhile\s+.+\{/, /\bmatch\s+/]
     };
+    
+    // Pre-compiled construct detection patterns
+    this.constructPatterns = {};
+    for (const key of Object.keys(this.dnaMapping)) {
+      this.constructPatterns[key] = new RegExp(`\\b${key}\\b`);
+    }
+    
+    // Cache for parsed results
+    this.parseCache = new Map();
+    this.CACHE_MAX_SIZE = 100;
   }
 
   detectLanguage(code) {
@@ -57,10 +69,20 @@ class SimpleASTParser {
   }
 
   parseCode(code, language = 'javascript') {
+    // Check cache first
+    const cacheKey = code.substring(0, 200); // Use first 200 chars as key
+    if (this.parseCache.has(cacheKey)) {
+      return this.parseCache.get(cacheKey).slice(); // Return a copy
+    }
+    
     const lines = code.split('\n');
     const dnaStrands = [];
     let depth = 0;
     let position = 0;
+    
+    // Pre-compile brace matching regexes
+    const openBraceRegex = /{/g;
+    const closeBraceRegex = /}/g;
     
     lines.forEach((line, lineIndex) => {
       const trimmed = line.trim();
@@ -69,17 +91,18 @@ class SimpleASTParser {
         return;
       }
       
-      // Detect nesting depth
-      const openBraces = (line.match(/{/g) || []).length;
-      const closeBraces = (line.match(/}/g) || []).length;
+      // Detect nesting depth using cached regex
+      const openBraces = (line.match(openBraceRegex) || []).length;
+      const closeBraces = (line.match(closeBraceRegex) || []).length;
       depth = Math.max(0, depth + openBraces - closeBraces);
       
-      // Identify code constructs
+      // Identify code constructs using pre-compiled patterns
       let construct = null;
       
-      for (const [key, pattern] of Object.entries(this.dnaMapping)) {
-        if (new RegExp(`\\b${key}\\b`).test(trimmed)) {
-          construct = { ...pattern };
+      for (const [key, pattern] of Object.entries(this.constructPatterns)) {
+        pattern.lastIndex = 0; // Reset for global regex
+        if (pattern.test(trimmed)) {
+          construct = { ...this.dnaMapping[key] };
           break;
         }
       }
@@ -105,6 +128,13 @@ class SimpleASTParser {
       }
     });
     
+    // Cache result
+    if (this.parseCache.size >= this.CACHE_MAX_SIZE) {
+      const firstKey = this.parseCache.keys().next().value;
+      this.parseCache.delete(firstKey);
+    }
+    this.parseCache.set(cacheKey, dnaStrands);
+    
     return dnaStrands;
   }
 
@@ -112,18 +142,40 @@ class SimpleASTParser {
     let complexity = 1;
     
     // Increase complexity for nested conditions
-    const conditionals = (line.match(/\b(if|else|switch|case|&&|\|\|)\b/g) || []).length;
+    const conditionals = (line.match(this.conditionalsRegex) || []).length;
     complexity += conditionals * 2;
     
     // Increase for loops
-    const loops = (line.match(/\b(for|while|do)\b/g) || []).length;
+    const loops = (line.match(this.loopsRegex) || []).length;
     complexity += loops * 3;
     
     // Increase for function calls
-    const calls = (line.match(/\w+\s*\(/g) || []).length;
+    const calls = (line.match(this.functionCallRegex) || []).length;
     complexity += calls * 0.5;
     
     return Math.min(complexity, 10);
+  }
+  
+  // Pre-compiled regex patterns for complexity calculation
+  get conditionalsRegex() {
+    if (!this._conditionalsRegex) {
+      this._conditionalsRegex = /\b(if|else|switch|case|&&|\|\|)\b/g;
+    }
+    return this._conditionalsRegex;
+  }
+  
+  get loopsRegex() {
+    if (!this._loopsRegex) {
+      this._loopsRegex = /\b(for|while|do)\b/g;
+    }
+    return this._loopsRegex;
+  }
+  
+  get functionCallRegex() {
+    if (!this._functionCallRegex) {
+      this._functionCallRegex = /\w+\s*\(/g;
+    }
+    return this._functionCallRegex;
   }
 
   analyzeHealth(dnaStrands) {

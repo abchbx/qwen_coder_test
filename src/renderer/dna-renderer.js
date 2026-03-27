@@ -1,6 +1,7 @@
 /**
  * Code DNA Renderer
  * Three.js-based 3D DNA visualization
+ * Optimized for performance with geometry/material caching
  */
 
 class DNARenderer {
@@ -16,8 +17,70 @@ class DNARenderer {
     this.emotionModifiers = {};
     this.time = 0;
     
+    // Geometry and material caches to avoid recreation
+    this.geometryCache = new Map();
+    this.materialCache = new Map();
+    
     this.init();
     this.animate();
+  }
+
+  getGeometry(type, params) {
+    const key = `${type}:${JSON.stringify(params)}`;
+    if (!this.geometryCache.has(key)) {
+      switch (type) {
+        case 'sphere':
+          this.geometryCache.set(key, new THREE.SphereGeometry(params.radius, params.widthSeg, params.heightSeg));
+          break;
+        case 'cylinder':
+          this.geometryCache.set(key, new THREE.CylinderGeometry(params.top, params.bottom, params.height, params.radialSeg));
+          break;
+        case 'octahedron':
+          this.geometryCache.set(key, new THREE.OctahedronGeometry(params.radius));
+          break;
+        case 'cone':
+          this.geometryCache.set(key, new THREE.ConeGeometry(params.radius, params.height, params.radialSeg));
+          break;
+        case 'dodecahedron':
+          this.geometryCache.set(key, new THREE.DodecahedronGeometry(params.radius));
+          break;
+        case 'icosahedron':
+          this.geometryCache.set(key, new THREE.IcosahedronGeometry(params.radius));
+          break;
+      }
+    }
+    return this.geometryCache.get(key);
+  }
+
+  getMaterial(type, color, props = {}) {
+    const key = `${type}:${color}:${JSON.stringify(props)}`;
+    if (!this.materialCache.has(key)) {
+      let material;
+      switch (type) {
+        case 'phong':
+          material = new THREE.MeshPhongMaterial({
+            color,
+            emissive: props.emissive || color,
+            emissiveIntensity: props.emissiveIntensity || 0.3,
+            shininess: props.shininess || 100,
+            transparent: props.transparent || false,
+            opacity: props.opacity || 1
+          });
+          break;
+        case 'basic':
+          material = new THREE.MeshBasicMaterial({
+            color,
+            transparent: props.transparent || false,
+            opacity: props.opacity || 1
+          });
+          break;
+      }
+      this.materialCache.set(key, material);
+    } else {
+      // Reuse existing material but clone if we need to modify it
+      material = this.materialCache.get(key).clone();
+    }
+    return material;
   }
 
   init() {
@@ -95,14 +158,9 @@ class DNARenderer {
       finalColor = '#FFC107';
     }
 
-    // Create spheres for base pairs
-    const sphereGeometry = new THREE.SphereGeometry(0.8, 16, 16);
-    const sphereMaterial = new THREE.MeshPhongMaterial({
-      color: finalColor,
-      emissive: finalColor,
-      emissiveIntensity: 0.3,
-      shininess: 100
-    });
+    // Create spheres for base pairs using cached geometry/material
+    const sphereGeometry = this.getGeometry('sphere', { radius: 0.8, widthSeg: 16, heightSeg: 16 });
+    const sphereMaterial = this.getMaterial('phong', finalColor, { emissiveIntensity: 0.3, shininess: 100 });
 
     const sphere1 = new THREE.Mesh(sphereGeometry, sphereMaterial);
     sphere1.position.set(-2, 0, 0);
@@ -110,23 +168,15 @@ class DNARenderer {
     const sphere2 = new THREE.Mesh(sphereGeometry, sphereMaterial.clone());
     sphere2.position.set(2, 0, 0);
 
-    // Create connector (helix backbone)
-    const connectorGeometry = new THREE.CylinderGeometry(0.2, 0.2, 4, 8);
-    const connectorMaterial = new THREE.MeshPhongMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.3
-    });
+    // Create connector (helix backbone) using cached geometry
+    const connectorGeometry = this.getGeometry('cylinder', { top: 0.2, bottom: 0.2, height: 4, radialSeg: 8 });
+    const connectorMaterial = this.getMaterial('phong', 0xffffff, { transparent: true, opacity: 0.3 });
     const connector = new THREE.Mesh(connectorGeometry, connectorMaterial);
     connector.rotation.z = Math.PI / 2;
 
     // Add type label (small geometry representing type)
-    const typeGeometry = new THREE.OctahedronGeometry(0.5);
-    const typeMaterial = new THREE.MeshPhongMaterial({
-      color: color,
-      emissive: color,
-      emissiveIntensity: 0.5
-    });
+    const typeGeometry = this.getGeometry('octahedron', { radius: 0.5 });
+    const typeMaterial = this.getMaterial('phong', color, { emissiveIntensity: 0.5 });
     const typeMesh = new THREE.Mesh(typeGeometry, typeMaterial);
     typeMesh.position.set(0, 0, 0);
 
@@ -181,12 +231,8 @@ class DNARenderer {
 
       // Add glow effect for healthy code
       if (health.status === 'healthy') {
-        const glowGeometry = new THREE.SphereGeometry(1.2, 16, 16);
-        const glowMaterial = new THREE.MeshBasicMaterial({
-          color: strand.color,
-          transparent: true,
-          opacity: 0.1
-        });
+        const glowGeometry = this.getGeometry('sphere', { radius: 1.2, widthSeg: 16, heightSeg: 16 });
+        const glowMaterial = this.getMaterial('basic', strand.color, { transparent: true, opacity: 0.1 });
         const glow = new THREE.Mesh(glowGeometry, glowMaterial);
         basePair.add(glow);
       }
@@ -195,12 +241,8 @@ class DNARenderer {
       if (sentiment && sentiment.spikes) {
         sentiment.spikes.forEach(spike => {
           if (Math.abs(spike.position - index) < 2) {
-            const spikeGeometry = new THREE.ConeGeometry(0.3, spike.height * 2, 8);
-            const spikeMaterial = new THREE.MeshPhongMaterial({
-              color: 0xFF0000,
-              emissive: 0xFF0000,
-              emissiveIntensity: 0.8
-            });
+            const spikeGeometry = this.getGeometry('cone', { radius: 0.3, height: spike.height * 2, radialSeg: 8 });
+            const spikeMaterial = this.getMaterial('phong', 0xFF0000, { emissive: 0xFF0000, emissiveIntensity: 0.8 });
             const spike = new THREE.Mesh(spikeGeometry, spikeMaterial);
             spike.position.set(0, 0, 2.5);
             spike.rotation.x = Math.PI / 2;
@@ -213,12 +255,8 @@ class DNARenderer {
       if (sentiment && sentiment.lesions) {
         sentiment.lesions.forEach(lesion => {
           if (Math.abs(lesion.position - index) < 1) {
-            const lesionGeometry = new THREE.DodecahedronGeometry(0.4);
-            const lesionMaterial = new THREE.MeshPhongMaterial({
-              color: 0x8B0000,
-              emissive: 0x8B0000,
-              emissiveIntensity: 0.6
-            });
+            const lesionGeometry = this.getGeometry('dodecahedron', { radius: 0.4 });
+            const lesionMaterial = this.getMaterial('phong', 0x8B0000, { emissive: 0x8B0000, emissiveIntensity: 0.6 });
             const lesion = new THREE.Mesh(lesionGeometry, lesionMaterial);
             lesion.position.set(
               (Math.random() - 0.5) * 3,
@@ -232,13 +270,8 @@ class DNARenderer {
 
       // Golden ratio perfection
       if (sentiment && sentiment.goldenRatio) {
-        const goldenGeometry = new THREE.IcosahedronGeometry(0.6, 0);
-        const goldenMaterial = new THREE.MeshPhongMaterial({
-          color: 0xFFD700,
-          emissive: 0xFFD700,
-          emissiveIntensity: 0.4,
-          shininess: 150
-        });
+        const goldenGeometry = this.getGeometry('icosahedron', { radius: 0.6 });
+        const goldenMaterial = this.getMaterial('phong', 0xFFD700, { emissiveIntensity: 0.4, shininess: 150 });
         const golden = new THREE.Mesh(goldenGeometry, goldenMaterial);
         golden.position.set(0, 0, 0);
         basePair.add(golden);
@@ -361,6 +394,13 @@ class DNARenderer {
     if (this.animationId) {
       cancelAnimationFrame(this.animationId);
     }
+    
+    // Dispose of cached geometries and materials
+    this.geometryCache.forEach(geometry => geometry.dispose());
+    this.materialCache.forEach(material => material.dispose());
+    this.geometryCache.clear();
+    this.materialCache.clear();
+    
     if (this.renderer) {
       this.renderer.dispose();
       this.container.removeChild(this.renderer.domElement);
