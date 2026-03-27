@@ -1,0 +1,24 @@
+{
+  "name": "code-dna",
+  "version": "1.0.0",
+  "description": "Code DNA - Real-time Code Visualization & Sentiment Analysis Engine",
+  "main": "src/main/server.js",
+  "scripts": {
+    "start": "node src/main/server.js",
+    "dev": "node src/main/server.js",
+    "docs": "echo 'Open docs/README.md for documentation'",
+    "build": "echo 'Run electron-builder to package'",
+    "test": "echo 'Tests coming soon'"
+  },
+  "keywords": ["code", "visualization", "dna", "ast", "threejs", "webgl"],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.14.2",
+    "chokidar": "^3.5.3"
+  },
+  "devDependencies": {},
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}
